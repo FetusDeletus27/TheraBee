@@ -10,7 +10,15 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
+      - name: Check out the benchmark engine revision
+        uses: actions/checkout@v4
+        with:
+          ref: 179a7ddcb8474e79e320495d7ae9798a7465b8cd
+          path: pinned-engine
+          persist-credentials: false
       - name: Run benchmark tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/pinned-engine/src
         working-directory: benchmarks/timeline
         run: python -m unittest discover -s tests -v
       - name: Run package tests
