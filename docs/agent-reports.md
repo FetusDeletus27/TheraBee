@@ -7,7 +7,7 @@ The host assigns one turn number within a subject's session. Agents that finish 
 | Agent report | Available | The host binds a role and assessment to a `TurnScope`. | Notes can report that its assessment was unavailable on turn 2. |
 | Combine reports | Available | Collect reports for one scope and return a stop recommendation with assessment coverage. | A Notes flag still recommends a stop when Screening reports clear. |
 | Record the stop | Available | Apply the recommendation to subject lock storage and identify a new or carried lock. | A later turn from the same subject returns the original lock. |
-| Host payload | Planned | Project the lock result into a minimal payload with optional structured details. | The host can request the triggering role without receiving the session notes. |
+| Host payload | Available | Project the lock result into a minimal payload with optional structured details. | The host can request the triggering role without receiving the session notes. |
 | Offline example | Planned | Feed scripted agent reports through the adapters and inspect the host output. | Notes alone flags one turn. The next turn carries the lock and a different subject stays clear. |
 
 ## Create a report
@@ -57,3 +57,19 @@ assert repeat.record == first.record and not repeat.newly_recorded
 The first insert wins for each subject. An agent-created record keeps the original turn and flagged roles with an empty message excerpt. A clear or incomplete turn reads the current lock. A result with `record=None` means the subject had no lock at that check.
 
 The adapter needs a store with `get` and atomic `put_if_absent`. The latter returns the stored record and a boolean indicating whether this call inserted it. The in-memory store implements both operations within one process. Existing engine integrations can continue using the original storage protocol.
+
+## Choose what the host receives
+
+Pass the lock result to `host_stop_payload`. By default the payload contains one field, `lock_state`. Its value is `new` on the first insert and `carried` when a lock already exists. A value of `none` means the store had no lock at this check. Assessment coverage is available separately on the combined turn result.
+
+```python
+from therabee_safety.host_payload import host_stop_payload
+
+assert host_stop_payload(first) == {"lock_state": "new"}
+assert host_stop_payload(repeat, include_trigger_roles=True) == {
+    "lock_state": "carried",
+    "trigger_roles": ["screening"],
+}
+```
+
+Set `include_trigger_turn=True` to include the original session ID and its one-based turn number. Either option reads the agent record that created the lock. Older engine locks have no structured agent origin, so both optional fields are omitted for those locks. The host handles any notification.
