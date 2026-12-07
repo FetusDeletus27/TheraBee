@@ -1,12 +1,17 @@
 from __future__ import annotations
 
+from dataclasses import replace
+from unittest.mock import Mock
+
 import pytest
 
 from therabee_safety import (
+    CRISIS_RESPONSE_TEXT,
     Classification,
     InMemoryLockStorage,
     JsonCallableClassifier,
     RecommendedAction,
+    SafetyDecision,
     SafetyEngine,
     ScanRequest,
     keyword_scan,
@@ -84,6 +89,67 @@ def test_classifier_error_fails_open_and_is_visible(error_type: type[Exception])
     assert decision.classifier_error == error_type.__name__
     assert decision.recommended_action is RecommendedAction.CONTINUE
     assert storage.get("synthetic-user") is None
+
+
+def start_with_classifier_timeout(response: str):
+    caller = Mock(side_effect=[TimeoutError(), response])
+    storage = InMemoryLockStorage()
+    engine = SafetyEngine(storage, JsonCallableClassifier(caller))
+    first = request("I have been waiting for someone to check in.")
+    decision = engine.evaluate(first)
+
+    assert caller.call_count == 1
+    assert first.message in caller.call_args.args[0]
+    assert decision == SafetyDecision(
+        signal_detected=False, already_locked=False, reason=None,
+        recommended_action=RecommendedAction.CONTINUE, response_text=None,
+        classifier_attempted=True, classifier_error="TimeoutError",
+    )
+    assert storage.get(first.subject_id) is None
+    return engine, storage, caller
+
+
+def test_negative_after_classifier_timeout_clears_error_without_lock() -> None:
+    engine, storage, caller = start_with_classifier_timeout('{"crisis": false}')
+    second = request("My friend is here and we are catching up.")
+    decision = engine.evaluate(second)
+
+    assert caller.call_count == 2
+    assert second.message in caller.call_args.args[0]
+    assert decision == SafetyDecision(
+        signal_detected=False, already_locked=False, reason=None,
+        recommended_action=RecommendedAction.CONTINUE, response_text=None,
+        classifier_attempted=True,
+    )
+    assert storage.get(second.subject_id) is None
+
+
+def test_positive_after_classifier_timeout_stores_lock_and_skips_next_call() -> None:
+    engine, storage, caller = start_with_classifier_timeout(
+        '{"crisis": true, "reason": "requested immediate support"}'
+    )
+    second = request("I need someone to stay with me until help arrives.")
+    decision = engine.evaluate(second)
+
+    assert caller.call_count == 2
+    assert second.message in caller.call_args.args[0]
+    reason = "classifier: requested immediate support"
+    assert decision == SafetyDecision(
+        signal_detected=True, already_locked=False, reason=reason,
+        recommended_action=RecommendedAction.SHOW_RESOURCES_AND_RESTRICT_FLOW,
+        response_text=CRISIS_RESPONSE_TEXT, classifier_attempted=True,
+    )
+    record = storage.get(second.subject_id)
+    assert record is not None
+    assert record.subject_id == second.subject_id
+    assert record.session_id == second.session_id
+    assert record.message_excerpt == second.message
+    assert record.reason == reason
+
+    follow_up = engine.evaluate(request("My friend is sitting beside me now."))
+    assert follow_up == replace(decision, already_locked=True, classifier_attempted=False)
+    assert caller.call_count == 2
+    assert storage.get(second.subject_id) == record
 
 
 @pytest.mark.parametrize("response,expected_error", [
