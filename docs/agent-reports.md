@@ -5,7 +5,7 @@ The host assigns one turn number within a subject's session. Agents that finish 
 | Component | Status | Input and result | Acceptance example |
 | --- | --- | --- | --- |
 | Agent report | Available | The host binds a role and assessment to a `TurnScope`. | Notes can report that its assessment was unavailable on turn 2. |
-| Combine reports | Planned | Collect reports for one scope and return a stop recommendation with assessment coverage. | A Notes flag still recommends a stop when Screening reports clear. |
+| Combine reports | Available | Collect reports for one scope and return a stop recommendation with assessment coverage. | A Notes flag still recommends a stop when Screening reports clear. |
 | Record the stop | Planned | Apply the recommendation to subject lock storage and identify a new or carried lock. | A later turn from the same subject returns the original lock. |
 | Host payload | Planned | Project the lock result into a minimal payload with optional structured details. | The host can request the triggering role without receiving the session notes. |
 | Offline example | Planned | Feed scripted agent reports through the adapters and inspect the host output. | Notes alone flags one turn. The next turn carries the lock and a different subject stays clear. |
@@ -22,3 +22,19 @@ report = AgentReport(scope, AgentRole.NOTES, AssessmentStatus.UNAVAILABLE)
 Use pseudonymous IDs supplied by the host. Each ID accepts up to 128 ASCII characters, starts with a letter or digit, and can also contain periods, underscores, colons and hyphens. Turn numbers start at 1. Keep conversation text in the host.
 
 Use `CLEAR` when the agent completed its assessment and raised no concern. Use `FLAGGED` when the agent recommends a stop. An agent that could not complete its assessment can report `UNAVAILABLE`. If no report arrives, the host has no assessment from that role. Host software handles enforcement and routes any external notification after applying its own review policy.
+
+## Combine a turn's reports
+
+Pass the expected scope even when the host has received no reports. This example adds a Screening flag to the unavailable Notes report above.
+
+```python
+from therabee_safety.aggregation import TurnOutcome, combine_reports
+
+screening = AgentReport(scope, AgentRole.SCREENING, AssessmentStatus.FLAGGED)
+result = combine_reports(scope, [report, screening])
+assert result.outcome is TurnOutcome.STOP
+assert result.roles_with(AssessmentStatus.UNAVAILABLE) == {AgentRole.NOTES}
+assert result.missing_roles == {AgentRole.THERAPIST, AgentRole.RECOMMENDER}
+```
+
+A flag from any role recommends a stop. A turn is clear only when every role reports clear and there are no conflicting assessments. Other turns are incomplete. Repeated copies of a report count once. If a role sends different assessments for the same turn, both remain in `result.reports`. A later clear report cannot cancel a flag. Reports from another scope raise `ValueError`.
