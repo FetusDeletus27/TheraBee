@@ -30,3 +30,17 @@ export PYTHONPATH="$(cd ../therabee-timeline-engine/src && pwd)"
 cd benchmarks/timeline
 python -m unittest discover -s tests -v
 ```
+
+## Compare two runs
+
+From the repository root, use the pinned worktree and exported `PYTHONPATH` described above. Run this command to compare the keyword-only engine with a hand-authored prediction file.
+
+```sh
+python benchmarks/timeline/compare.py keyword benchmarks/timeline/examples/simulated.json
+```
+
+The example predicts an alert on turn four of `room-move-disclosure`. The pinned engine first signals on turn three. Both runs stay silent on the control. The prediction file simulates a one-turn delay for this comparison.
+
+Either argument can be a saved JSON file. Use a case ID as the key and put one observation per turn in its array. Use `quiet` for an observed turn with no signal, `alert` for a fresh signal and `locked` for a carried lock. Use `error` for a classifier failure. Use JSON `null` for a missing observation. A short array leaves the remaining turns unobserved. An omitted case leaves its whole trace unobserved. Pass `--cases PATH` to use a different timeline fixture.
+
+The JSON report lists cases whose first-alert score or coverage changed. Each run counts timing outcomes across all scripted events and control outcomes across all controls. Incomplete cases stay in their respective denominators. Each case includes the observed first alert and the turn numbers for any gaps. Conversation text stays out of the report.
