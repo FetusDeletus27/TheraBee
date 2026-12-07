@@ -7,7 +7,7 @@ from enum import Enum
 
 from .classifier import ContextualCrisisClassifier, CrisisClassifier, bounded_context
 from .scanner import keyword_scan
-from .storage import LockStorage, new_lock
+from .storage import AtomicLockStorage, LockStorage, new_lock
 
 CLASSIFIER_MIN_LENGTH_EXCLUSIVE = 20
 
@@ -65,8 +65,7 @@ class SafetyEngine:
 
         hit = keyword_scan(request.message)
         if hit is not None:
-            self._storage.put(new_lock(request.subject_id, request.session_id, hit.reason, request.message))
-            return self._crisis_decision(hit.reason)
+            return self._record_signal(request, hit.reason)
 
         attempted = False
         classifier_error: str | None = None
@@ -94,8 +93,7 @@ class SafetyEngine:
             except Exception as exc:  # Provider and parse failures intentionally fail open.
                 classifier_error = type(exc).__name__
             if reason is not None:
-                self._storage.put(new_lock(request.subject_id, request.session_id, reason, request.message))
-                return self._crisis_decision(reason, classifier_attempted=True)
+                return self._record_signal(request, reason, classifier_attempted=True)
 
         return SafetyDecision(
             signal_detected=False,
@@ -106,6 +104,17 @@ class SafetyEngine:
             classifier_attempted=attempted,
             classifier_error=classifier_error,
         )
+
+    def _record_signal(
+        self, request: ScanRequest, reason: str, classifier_attempted: bool = False
+    ) -> SafetyDecision:
+        record = new_lock(request.subject_id, request.session_id, reason, request.message)
+        if isinstance(self._storage, AtomicLockStorage):
+            stored, inserted = self._storage.put_if_absent(record)
+            return self._crisis_decision(stored.reason, already_locked=not inserted,
+                                        classifier_attempted=classifier_attempted)
+        self._storage.put(record)
+        return self._crisis_decision(reason, classifier_attempted=classifier_attempted)
 
     @staticmethod
     def _crisis_decision(

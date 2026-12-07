@@ -6,7 +6,7 @@ The host assigns one turn number within a subject's session. Agents that finish 
 | --- | --- | --- | --- |
 | Agent report | Available | The host binds a role and assessment to a `TurnScope`. | Notes can report that its assessment was unavailable on turn 2. |
 | Combine reports | Available | Collect reports for one scope and return a stop recommendation with assessment coverage. | A Notes flag still recommends a stop when Screening reports clear. |
-| Record the stop | Planned | Apply the recommendation to subject lock storage and identify a new or carried lock. | A later turn from the same subject returns the original lock. |
+| Record the stop | Available | Apply the recommendation to subject lock storage and identify a new or carried lock. | A later turn from the same subject returns the original lock. |
 | Host payload | Planned | Project the lock result into a minimal payload with optional structured details. | The host can request the triggering role without receiving the session notes. |
 | Offline example | Planned | Feed scripted agent reports through the adapters and inspect the host output. | Notes alone flags one turn. The next turn carries the lock and a different subject stays clear. |
 
@@ -38,3 +38,22 @@ assert result.missing_roles == {AgentRole.THERAPIST, AgentRole.RECOMMENDER}
 ```
 
 A flag from any role recommends a stop. A turn is clear only when every role reports clear and there are no conflicting assessments. Other turns are incomplete. Repeated copies of a report count once. If a role sends different assessments for the same turn, both remain in `result.reports`. A later clear report cannot cancel a flag. Reports from another scope raise `ValueError`.
+
+## Record a stop
+
+Pass the combined assessment to `apply_agent_lock`. Share the same store with `SafetyEngine` so either caller can see a lock from an earlier session.
+
+```python
+from therabee_safety import InMemoryLockStorage
+from therabee_safety.agent_locks import apply_agent_lock
+
+store = InMemoryLockStorage()
+first = apply_agent_lock(result, store)
+assert first.newly_recorded
+repeat = apply_agent_lock(result, store)
+assert repeat.record == first.record and not repeat.newly_recorded
+```
+
+The first insert wins for each subject. An agent-created record keeps the original turn and flagged roles with an empty message excerpt. A clear or incomplete turn reads the current lock. A result with `record=None` means the subject had no lock at that check.
+
+The adapter needs a store with `get` and atomic `put_if_absent`. The latter returns the stored record and a boolean indicating whether this call inserted it. The in-memory store implements both operations within one process. Existing engine integrations can continue using the original storage protocol.
