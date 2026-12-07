@@ -49,6 +49,8 @@ assert decision.action_performed is False
 
 Run `python examples/synthetic_example.py` after installation for a synthetic demonstration.
 
+For host apps that collect assessments from multiple agents, see [Agent reports](docs/agent-reports.md).
+
 ### Optional classifier
 
 Implement `CrisisClassifier.classify(message) -> Classification`, or wrap a caller with `JsonCallableClassifier`. The caller receives a crisis-assessment prompt and JSON-encoded message payload and returns JSON text. The package does not select a provider, model, transport, credentials, or paid service.
