@@ -8,7 +8,7 @@ The host assigns one turn number within a subject's session. Agents that finish 
 | Combine reports | Available | Collect reports for one scope and return a stop recommendation with assessment coverage. | A Notes flag still recommends a stop when Screening reports clear. |
 | Record the stop | Available | Apply the recommendation to subject lock storage and identify a new or carried lock. | A later turn from the same subject returns the original lock. |
 | Host payload | Available | Project the lock result into a minimal payload with optional structured details. | The host can request the triggering role without receiving the session notes. |
-| Offline example | Planned | Feed scripted agent reports through the adapters and inspect the host output. | Notes alone flags one turn. The next turn carries the lock and a different subject stays clear. |
+| Offline example | Available | Feed scripted agent reports through the adapters and inspect the host output. | Notes alone flags one turn. The next turn carries the lock and a different subject stays clear. |
 
 ## Create a report
 
@@ -73,3 +73,15 @@ assert host_stop_payload(repeat, include_trigger_roles=True) == {
 ```
 
 Set `include_trigger_turn=True` to include the original session ID and its one-based turn number. Either option reads the agent record that created the lock. Older engine locks have no structured agent origin, so both optional fields are omitted for those locks. The host handles any notification.
+
+## Run the Notes example
+
+After installing the package, run this command from the repository root.
+
+```sh
+python examples/notes_stop.py
+```
+
+The example prints one JSON record per turn. All four agents report clear on the opening turn. On turn 2, Notes alone flags the exchange. The host requests the triggering roles and original turn, so its payload identifies Notes and turn 2 of `visit-1`. The follow-up assessments are clear, but the host still sees the carried lock. Only turn 2 produces a new stop. A second subject uses the same store and has no lock.
+
+This checks how the package handles scripted assessments. The example runs offline and prints structured fields. Live agent assessment remains future work. Clinical review and external notifications belong to the host.
